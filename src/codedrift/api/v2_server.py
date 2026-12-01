@@ -1,3 +1,4 @@
+from codedrift.api.report_enricher import enrich_scan_report
 
 import logging
 
@@ -69,6 +70,7 @@ def execute_scan(store, scan_id):
                 "max_comparisons"
             ],
         )
+        report = enrich_scan_report(report)
 
         store.update(
             scan_id,
