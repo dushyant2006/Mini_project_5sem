@@ -1,3 +1,4 @@
+import UpdateManager from './UpdateManager'
 
 import { useEffect, useState } from 'react'
 
@@ -1240,6 +1241,7 @@ function ScanDetails() {
     'Impact analysis',
     'ML risk',
     'CI/CD',
+    'Manage Updates',
   ]
 
   return (
@@ -1332,6 +1334,10 @@ function ScanDetails() {
 
           {tab === 'CI/CD' && (
             <Policy report={report} />
+          )}
+
+          {tab === 'Manage Updates' && (
+            <UpdateManager key={scanId} scanId={scanId} />
           )}
         </>
       )}

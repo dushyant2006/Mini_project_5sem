@@ -1,3 +1,4 @@
+from codedrift.api.update_routes import create_update_router
 from codedrift.api.report_enricher import enrich_scan_report
 
 import logging
@@ -489,6 +490,16 @@ def create_app(storage_directory=None):
             "scan_id": str(scan_id),
             "deleted": True,
         }
+
+
+    app.include_router(
+        create_update_router(
+            store,
+            execute_scan,
+            submission_lock,
+            MAX_ACTIVE_SCANS,
+        )
+    )
 
     return app
 
