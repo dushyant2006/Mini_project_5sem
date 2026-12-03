@@ -17,6 +17,7 @@ from uuid import UUID
 from fastapi import (
     FastAPI,
     BackgroundTasks,
+    Request,
     HTTPException,
     Query,
 )
@@ -579,6 +580,59 @@ def create_app(storage_directory=None):
             "deleted": True,
         }
 
+
+
+    @app.post("/api/v2/scans/{scan_id}/ai-remediation/{dependency_index}")
+    def ai_remediation(
+        scan_id: UUID,
+        dependency_index: int,
+        request: Request,
+    ):
+        import os
+        import secrets
+
+        from codedrift.api.gemini_service import (
+            generate_remediation,
+            GeminiError,
+        )
+
+        expected = os.getenv("CODEDRIFT_ADMIN_TOKEN", "")
+        supplied = request.headers.get("X-CodeDrift-Admin", "")
+
+        local_access = (
+            os.getenv("CODEDRIFT_LOCAL_AI", "0") == "1"
+            and request.client is not None
+            and request.client.host in ("127.0.0.1", "::1")
+        )
+
+        if not local_access and (len(expected) < 32 or not secrets.compare_digest(
+            expected.encode("utf-8"),
+            supplied.encode("utf-8"),
+        )):
+            raise HTTPException(
+                status_code=403,
+                detail="Administrator authorization required.",
+            )
+
+        report = get_completed_report(scan_id)
+        dependencies = report.get("dependencies", [])
+
+        if not 0 <= dependency_index < len(dependencies):
+            raise HTTPException(
+                status_code=404,
+                detail="Dependency not found.",
+            )
+
+        try:
+            return generate_remediation(
+                dependencies[dependency_index]
+            )
+
+        except GeminiError as error:
+            raise HTTPException(
+                status_code=503,
+                detail=str(error),
+            )
 
     app.include_router(
         create_update_router(

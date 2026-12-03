@@ -1,3 +1,4 @@
+import AIAssistant from './AIAssistant'
 import UpdateManager from './UpdateManager'
 import DependencyGraph from './DependencyGraph'
 
@@ -1289,6 +1290,7 @@ function ScanDetails() {
     'Breaking changes',
     'Impact analysis',
     'ML risk',
+    'AI Assistant',
     'CI/CD',
     'Manage Updates',
   ]
@@ -1417,6 +1419,14 @@ function ScanDetails() {
 
           {tab === 'ML risk' && (
             <MLRisk report={report} />
+          )}
+
+          {tab === 'AI Assistant' && (
+            <AIAssistant
+              key={scanId}
+              scanId={scanId}
+              dependencies={dependencies}
+            />
           )}
 
           {tab === 'CI/CD' && (

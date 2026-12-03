@@ -42,3 +42,16 @@ export const getErrorMessage = (error) => {
 
   return error.message || 'Something went wrong.'
 }
+
+export const generateAIRemediation = async (id, index, token) =>
+  (await api.post(
+    `/scans/${id}/ai-remediation/${index}`,
+    {},
+    {
+      timeout: 90000,
+      headers: {
+        'X-CodeDrift-Admin': token,
+      },
+    }
+  )).data
+
