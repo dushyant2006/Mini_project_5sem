@@ -1,4 +1,4 @@
-﻿import os
+import os
 import re
 import time
 from collections import deque
@@ -9,6 +9,7 @@ from fastapi import Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+os.environ["CODEDRIFT_PUBLIC_DEMO"] = "1"
 os.environ["CODEDRIFT_LOCAL_AI"] = "0"
 os.environ["CODEDRIFT_ENABLE_LOCAL_NPM"] = "0"
 
@@ -59,11 +60,7 @@ async def production_guard(request: Request, call_next):
     if method == "DELETE" and path.startswith("/api/"):
         return reject(403, "Deletion is disabled in the public demo.")
 
-    if method == "POST" and (
-        path.endswith("/cancel")
-        or path.endswith("/updates/approve")
-        or path.endswith("/updates/refresh")
-    ):
+    if method == "POST" and path.endswith("/cancel"):
         return reject(403, "This operation is disabled in the public demo.")
 
     if method == "POST" and path == "/api/v2/analyze":

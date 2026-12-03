@@ -38,7 +38,7 @@ def create_update_router(
 
     service = UpdateService(store)
 
-    def verify_origin(request):
+    def verify_admin(request):
 
         expected = os.getenv("CODEDRIFT_ADMIN_TOKEN", "")
         supplied = request.headers.get("X-CodeDrift-Admin", "")
@@ -56,6 +56,25 @@ def create_update_router(
                 detail="Administrator authorization is required.",
             )
 
+    def verify_origin(request):
+
+        verify_admin(request)
+
+        if os.getenv("CODEDRIFT_PUBLIC_DEMO") == "1":
+            origin = os.getenv("CODEDRIFT_CLOUD_ORIGIN", "").rstrip("/")
+
+            if (
+                os.getenv("CODEDRIFT_CLOUD_UPDATES") != "1"
+                or not origin.startswith("https://")
+                or request.headers.get("origin") != origin
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Cloud update authorization required.",
+                )
+
+            return
+
         allowed = {
             "http://localhost:5173",
             "http://127.0.0.1:5173",
@@ -71,7 +90,16 @@ def create_update_router(
 
 
     @router.get("/scans/{scan_id}/authorization")
-    def get_authorization(scan_id: UUID):
+    def get_authorization(scan_id: UUID, request: Request):
+
+        if os.getenv("CODEDRIFT_PUBLIC_DEMO") == "1":
+            verify_admin(request)
+
+            if os.getenv("CODEDRIFT_CLOUD_UPDATES") != "1":
+                raise HTTPException(
+                    status_code=403,
+                    detail="Cloud updates are disabled.",
+                )
 
         try:
             record = service.get_completed_scan(scan_id)

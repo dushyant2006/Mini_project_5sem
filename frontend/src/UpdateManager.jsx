@@ -12,6 +12,7 @@ export default function UpdateManager({ scanId }) {
   const navigate = useNavigate()
 
   const [data, setData] = useState(null)
+  const [adminToken, setAdminToken] = useState('')
   const [authorization, setAuthorization] = useState(null)
   const [checkingAccess, setCheckingAccess] = useState(false)
   const [selected, setSelected] = useState([])
@@ -22,7 +23,13 @@ export default function UpdateManager({ scanId }) {
   const endpoint = `/scans/${scanId}/updates`
 
   const authorizationEndpoint = `/scans/${scanId}/authorization`
-  const authorized = authorization?.authorized === true
+  const authorized = authorization?.authorized === true && adminToken.length >= 32
+
+  const adminConfig = {
+    headers: {
+      'X-CodeDrift-Admin': adminToken,
+    },
+  }
 
   const batch = data?.update_batch
   const updates = data?.updates || []
@@ -55,6 +62,7 @@ export default function UpdateManager({ scanId }) {
 
   useEffect(() => {
     if (
+      !authorized ||
       !batch ||
       batch.rescan_id ||
       !['pending_merge', 'merged'].includes(batch.status)
@@ -66,7 +74,7 @@ export default function UpdateManager({ scanId }) {
     const poll = async () => {
       try {
         const response = await api.post(
-          `${endpoint}/refresh`
+          `${endpoint}/refresh`, {}, adminConfig
         )
 
         if (!active) return
@@ -98,7 +106,7 @@ export default function UpdateManager({ scanId }) {
       active = false
       clearTimeout(timer)
     }
-  }, [endpoint, batch?.status, batch?.rescan_id])
+  }, [endpoint, batch?.status, batch?.rescan_id, authorized, adminToken])
 
   const checkAuthorization = async () => {
     setCheckingAccess(true)
@@ -106,7 +114,7 @@ export default function UpdateManager({ scanId }) {
     setSelected([])
 
     try {
-      const response = await api.get(authorizationEndpoint)
+      const response = await api.get(authorizationEndpoint, adminConfig)
       setAuthorization(response.data)
     } catch (error) {
       setAuthorization({
@@ -119,27 +127,8 @@ export default function UpdateManager({ scanId }) {
   }
 
   useEffect(() => {
-    let active = true
-
     setAuthorization(null)
     setSelected([])
-
-    api.get(authorizationEndpoint)
-      .then(response => {
-        if (active) setAuthorization(response.data)
-      })
-      .catch(error => {
-        if (active) {
-          setAuthorization({
-            authorized: false,
-            message: getErrorMessage(error),
-          })
-        }
-      })
-
-    return () => {
-      active = false
-    }
   }, [authorizationEndpoint])
 
   const toggle = id => {
@@ -174,7 +163,7 @@ export default function UpdateManager({ scanId }) {
     try {
       const response = await api.post(
         `${endpoint}/approve`,
-        { update_ids: selected }
+        { update_ids: selected }, adminConfig
       )
 
       setData(previous => ({
@@ -192,12 +181,13 @@ export default function UpdateManager({ scanId }) {
   }
 
   const refresh = async () => {
+    if (!authorized) return
     setBusy(true)
     setError('')
 
     try {
       const response = await api.post(
-        `${endpoint}/refresh`
+        `${endpoint}/refresh`, {}, adminConfig
       )
 
       setData(previous => ({
@@ -271,10 +261,29 @@ export default function UpdateManager({ scanId }) {
 
         <p>
           {authorization?.message ||
-            'Checking repository authorization...'}
+            'Enter the administrator token to unlock repository updates.'}
         </p>
 
         <div className="actions">
+          <input
+            type="password"
+            aria-label="Administrator token"
+            placeholder="Administrator token"
+            autoComplete="off"
+            disabled={busy || checkingAccess}
+            value={adminToken}
+            onChange={event => {
+              setAdminToken(event.target.value)
+              setAuthorization(null)
+              setSelected([])
+            }}
+            style={{
+              padding: '10px',
+              border: '1px solid #ccc',
+              borderRadius: '6px',
+              minWidth: '240px',
+            }}
+          />
           {!authorized && authorization?.installation_url && (
             <a
               href={authorization.installation_url}
@@ -288,7 +297,7 @@ export default function UpdateManager({ scanId }) {
 
           <button
             className="button secondary"
-            disabled={checkingAccess || busy}
+            disabled={checkingAccess || busy || adminToken.length < 32}
             onClick={checkAuthorization}
           >
             {checkingAccess
@@ -350,7 +359,7 @@ export default function UpdateManager({ scanId }) {
 
             <button
               className="button secondary"
-              disabled={busy}
+              disabled={busy || !authorized}
               onClick={refresh}
             >
               Check merge status
