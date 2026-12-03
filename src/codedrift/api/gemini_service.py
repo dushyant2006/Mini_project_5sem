@@ -127,6 +127,21 @@ Keep the response concise.
 
     except HTTPError as error:
 
+        import logging
+
+        try:
+            details = json.loads(error.read(65536))
+            status = details.get("error", {}).get("status", "UNKNOWN")
+            message = str(details.get("error", {}).get("message", ""))
+            message = message.replace(key, "[REDACTED]")
+
+            logging.getLogger(__name__).error(
+                "Gemini HTTP %s | %s | %s",
+                error.code, status, message[:1000]
+            )
+        except Exception:
+            pass
+
         if error.code == 429:
             raise GeminiError(
                 "Gemini quota exceeded. Try again later."
