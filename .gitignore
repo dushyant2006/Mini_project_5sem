@@ -82,3 +82,11 @@ drift_report.json
 !.env.example
 
 codedrift_*_context.txt
+
+!frontend/index.html
+
+frontend/vite.local.config.js
+
+*.pem
+
+*.key

@@ -1,3 +1,4 @@
+import os
 from codedrift.core.progress import (
     progress_callback,
     emit_progress,
@@ -277,6 +278,28 @@ def create_app(storage_directory=None):
                 status_code=422,
                 detail="Invalid public GitHub repository URL.",
             )
+
+        if os.getenv("CODEDRIFT_PUBLIC_DEMO") == "1":
+
+            allowed = {
+                item.strip().lower().removesuffix(".git")
+                for item in os.getenv(
+                    "CODEDRIFT_DEMO_REPOSITORIES", ""
+                ).split(",")
+                if item.strip()
+            }
+
+            if repository_url.lower().removesuffix(".git") not in allowed:
+                raise HTTPException(
+                    status_code=403,
+                    detail="This repository is not enabled for the public demo.",
+                )
+
+            if request.max_comparisons > 5:
+                raise HTTPException(
+                    status_code=422,
+                    detail="The public demo supports up to 5 API comparisons.",
+                )
 
         with submission_lock:
 
