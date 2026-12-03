@@ -1,7 +1,10 @@
 from threading import RLock
+from codedrift.security.osv_client import scan_dependency
+from codedrift.updates.github_app_auth import GitHubAppAuth
 
 from codedrift.updates.manifest_editor import (
     get_available_updates,
+    get_unsupported_updates,
     UpdateError,
 )
 
@@ -42,6 +45,7 @@ class UpdateService:
                 "updates_found", 0
             ),
             "supported_updates": len(updates),
+            "unsupported_updates": get_unsupported_updates(record["report"]),
             "updates": updates,
             "update_batch": record.get("update_batch"),
         }
@@ -59,6 +63,37 @@ class UpdateService:
                     "An update batch already exists. "
                     "Check its status before continuing."
                 )
+
+            repository = GitHubAppAuth().repository_name(
+                record["repository_url"]
+            ).lower()
+
+            for other in self.store.list_scans():
+
+                if str(other["id"]) == str(scan_id):
+                    continue
+
+                other_batch = other.get("update_batch")
+
+                if not other_batch:
+                    continue
+
+                other_repository = GitHubAppAuth().repository_name(
+                    other["repository_url"]
+                ).lower()
+
+                if (
+                    repository == other_repository
+                    and other_batch.get("status") in {
+                        "pending_merge",
+                        "creating",
+                        "creation_unverified",
+                    }
+                ):
+                    raise UpdateError(
+                        "An active update batch already exists for "
+                        "this repository. Check the previous scan."
+                    )
 
             available = get_available_updates(
                 record["report"]
@@ -86,7 +121,52 @@ class UpdateService:
                 record["repository_url"]
             )
 
-            batch = writer.apply_updates(selected)
+            for item in selected:
+
+                security = scan_dependency({
+                    "name": item["name"],
+                    "ecosystem": item["ecosystem"],
+                    "baseline_version": item["new_version"],
+                })
+
+                if security.get("security_status") != "no_known_vulnerabilities":
+                    raise UpdateError(
+                        "Candidate security verification failed for "
+                        + item["name"]
+                    )
+
+            self.store.update(
+                scan_id,
+                update_batch={
+                    "status": "creating",
+                    "repository": repository,
+                    "updates": selected,
+                    "updates_count": len(selected),
+                    "created_at": utc_now(),
+                    "rescan_id": None,
+                },
+            )
+
+            try:
+                batch = writer.apply_updates(selected)
+
+            except Exception:
+                self.store.update(
+                    scan_id,
+                    update_batch={
+                        "status": "creation_unverified",
+                        "repository": repository,
+                        "updates": selected,
+                        "updates_count": len(selected),
+                        "created_at": utc_now(),
+                        "rescan_id": None,
+                        "error": (
+                            "Check GitHub for an existing pull request "
+                            "or branch before retrying."
+                        ),
+                    },
+                )
+                raise
 
             batch["created_at"] = utc_now()
             batch["rescan_id"] = None
@@ -112,6 +192,12 @@ class UpdateService:
             writer = GitHubWriter(
                 record["repository_url"]
             )
+
+            if not batch.get("pull_request_number"):
+                raise UpdateError(
+                    "Pull request creation is unverified. "
+                    "Administrator reconciliation is required."
+                )
 
             pull_request = writer.get_pull_request(
                 batch["pull_request_number"]

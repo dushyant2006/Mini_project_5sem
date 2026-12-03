@@ -1,8 +1,13 @@
 import os
+from codedrift.updates.npm_pipeline import prepare_npm_update
+from codedrift.updates.manifest_editor import is_requirements_manifest
+from codedrift.dependency.text_encoding import decode_manifest, encode_manifest
+from codedrift.updates.github_app_auth import GitHubAppAuth, NoRedirectHandler
 import json
 import base64
+import html
 
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from uuid import uuid4
@@ -10,6 +15,7 @@ from uuid import uuid4
 from codedrift.repository.github_client import validate_github_url
 from codedrift.updates.manifest_editor import (
     update_requirement,
+    is_requirements_manifest,
     UpdateError,
 )
 
@@ -18,12 +24,9 @@ class GitHubWriter:
 
     def __init__(self, repository_url):
 
-        self.token = os.getenv("CODEDRIFT_GITHUB_TOKEN")
-
-        if not self.token:
-            raise UpdateError(
-                "GitHub token is not configured."
-            )
+        self.auth = GitHubAppAuth()
+        self.token = self.auth.get_installation_token(repository_url)
+        self.opener = build_opener(NoRedirectHandler())
 
         safe_url = validate_github_url(repository_url)
 
@@ -59,7 +62,7 @@ class GitHubWriter:
         )
 
         try:
-            with urlopen(request, timeout=30) as response:
+            with self.opener.open(request, timeout=30) as response:
                 content = response.read(10_000_001)
 
                 if len(content) > 10_000_000:
@@ -141,15 +144,21 @@ class GitHubWriter:
             result["content"]
         )
 
+        try:
+            decoded, encoding = decode_manifest(content)
+        except UnicodeError:
+            raise UpdateError("Unsupported manifest encoding.") from None
+
         return {
-            "content": content.decode("utf-8"),
+            "content": decoded,
+            "encoding": encoding,
             "sha": result["sha"],
         }
 
-    def update_file(self, path, content, sha, branch):
+    def update_file(self, path, content, sha, branch, encoding="utf-8"):
 
         encoded = base64.b64encode(
-            content.encode("utf-8")
+            encode_manifest(content, encoding)
         ).decode("ascii")
 
         return self.request(
@@ -178,10 +187,39 @@ class GitHubWriter:
             for item in updates
         )
 
+        def safe(value):
+            return html.escape(str(value)).replace(
+                "@", "&#64;"
+            ).replace("\n", " ").replace("|", "&#124;")
+
+        evidence = [
+            "| Package | Candidate security | API findings | Risk | Recommendation |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+
+        for item in updates:
+            evidence.append(
+                "| " + " | ".join(
+                    safe(value) for value in (
+                        item["name"],
+                        item.get("candidate_security_status", "unknown"),
+                        item.get("breaking_count"),
+                        item.get("risk_level", "UNKNOWN"),
+                        item.get("recommendation", "unverified"),
+                    )
+                ) + " |"
+            )
+
+        evidence_text = "\n".join(evidence)
+
         body = (
             "## CodeDrift Dependency Updates\n\n"
             "The following updates were approved:\n\n"
             f"{changes}\n\n"
+            "## Analysis evidence\n\n"
+            f"{evidence_text}\n\n"
+            "Static analysis and vulnerability checks do not "
+            "guarantee runtime compatibility.\n\n"
             "## Verification\n\n"
             "Review breaking changes and run compatibility "
             "tests before merging.\n\n"
@@ -218,13 +256,6 @@ class GitHubWriter:
 
         repository = self.get_repository()
 
-        if not repository.get(
-            "permissions", {}
-        ).get("push"):
-            raise UpdateError(
-                "Repository write permission is required."
-            )
-
         base_branch = repository["default_branch"]
 
         base_sha = self.get_branch_sha(base_branch)
@@ -237,47 +268,95 @@ class GitHubWriter:
         grouped = {}
 
         for item in updates:
-
             path = item["source"]
-
             parts = path.split("/")
 
             if (
                 path.startswith("/")
                 or "\\" in path
-                or any(
-                    part in ("", ".", "..")
-                    for part in parts
-                )
-                or parts[-1].lower() != "requirements.txt"
+                or any(part in ("", ".", "..") for part in parts)
             ):
-                raise UpdateError(
-                    "Unsupported manifest path."
-                )
+                raise UpdateError("Invalid manifest path.")
+
+            ecosystem = item.get("ecosystem", "pypi")
+
+            python_supported = (
+                ecosystem == "pypi"
+                and is_requirements_manifest(path)
+            )
+
+            npm_supported = (
+                ecosystem == "npm"
+                and parts[-1] == "package.json"
+                and os.getenv("CODEDRIFT_ENABLE_LOCAL_NPM") == "1"
+            )
+
+            if not (python_supported or npm_supported):
+                raise UpdateError("Unsupported manifest path.")
 
             grouped.setdefault(path, []).append(item)
 
         prepared = {}
 
         for path, items in grouped.items():
-
             original = self.get_file(path, base_sha)
-
             content = original["content"]
 
-            for item in items:
+            if path.split("/")[-1] == "package.json":
 
-                content = update_requirement(
+                prefix = path.rsplit("/", 1)[0] + "/" if "/" in path else ""
+
+                lock_path = prefix + "package-lock.json"
+
+                for conflict in (
+                    "npm-shrinkwrap.json",
+                    "pnpm-lock.yaml",
+                    "yarn.lock",
+                ):
+                    try:
+                        self.get_file(prefix + conflict, base_sha)
+                    except UpdateError as error:
+                        if str(error) != "GitHub API request failed: HTTP 404":
+                            raise
+                    else:
+                        raise UpdateError(
+                            "Conflicting lockfile requires manual review."
+                        )
+
+                lockfile = self.get_file(lock_path, base_sha)
+
+                result = prepare_npm_update(
                     content,
-                    item["name"],
-                    item["old_version"],
-                    item["new_version"],
+                    lockfile["content"],
+                    items,
                 )
 
-            prepared[path] = {
-                "content": content,
-                "sha": original["sha"],
-            }
+                prepared[path] = {
+                    "content": result["package.json"],
+                    "sha": original["sha"],
+                    "encoding": original.get("encoding", "utf-8"),
+                }
+
+                prepared[lock_path] = {
+                    "content": result["package-lock.json"],
+                    "sha": lockfile["sha"],
+                    "encoding": lockfile.get("encoding", "utf-8"),
+                }
+
+            else:
+                for item in items:
+                    content = update_requirement(
+                        content,
+                        item["name"],
+                        item["old_version"],
+                        item["new_version"],
+                    )
+
+                prepared[path] = {
+                    "content": content,
+                    "sha": original["sha"],
+                    "encoding": original.get("encoding", "utf-8"),
+                }
 
         if self.get_branch_sha(base_branch) != base_sha:
             raise UpdateError(
@@ -295,6 +374,7 @@ class GitHubWriter:
                     file["content"],
                     file["sha"],
                     branch,
+                    file["encoding"],
                 )
 
         except Exception:

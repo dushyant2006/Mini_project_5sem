@@ -1,3 +1,10 @@
+from codedrift.core.progress import (
+    progress_callback,
+    emit_progress,
+    cancel_callback,
+    check_cancelled,
+    ScanCancelled,
+)
 from codedrift.api.update_routes import create_update_router
 from codedrift.api.report_enricher import enrich_scan_report
 
@@ -33,6 +40,10 @@ from codedrift.repository.full_analyzer import (
 )
 
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s",
+)
 logger = logging.getLogger(__name__)
 
 MAX_ACTIVE_SCANS = 2
@@ -56,7 +67,21 @@ class AnalyzeRequest(BaseModel):
 
 def execute_scan(store, scan_id):
 
+    def cancelled():
+        return bool(
+            store.get(scan_id).get("cancel_requested")
+        )
+
+    token = progress_callback.set(
+        lambda progress: store.update(
+            scan_id, progress=progress
+        )
+    )
+
+    cancel_token = cancel_callback.set(cancelled)
+
     try:
+        check_cancelled()
 
         record = store.update(
             scan_id,
@@ -64,39 +89,78 @@ def execute_scan(store, scan_id):
             started_at=utc_now(),
         )
 
+        emit_progress(
+            "repository",
+            "Preparing repository analysis"
+        )
+
         report = analyze_full_github_repository(
             record["repository_url"],
             offline=record["offline"],
-            max_comparisons=record[
-                "max_comparisons"
-            ],
+            max_comparisons=record["max_comparisons"],
         )
+
+        emit_progress(
+            "report",
+            "Evaluating risk and policy"
+        )
+
         report = enrich_scan_report(report)
+
+        report["scan_mode"] = (
+            "quick"
+            if record["max_comparisons"] == 0
+            else "deep"
+        )
+
+        with store.lock:
+            check_cancelled()
+
+            store.update(
+                scan_id,
+                status="completed",
+                completed_at=utc_now(),
+                report=report,
+                error=None,
+                progress={
+                    "stage": "completed",
+                    "message": "Analysis completed",
+                    "completed": 1,
+                    "total": 1,
+                },
+            )
+
+    except ScanCancelled:
 
         store.update(
             scan_id,
-            status="completed",
+            status="cancelled",
             completed_at=utc_now(),
-            report=report,
+            report=None,
             error=None,
+            progress={
+                "stage": "cancelled",
+                "message": "Scan cancelled",
+            },
         )
 
     except Exception:
 
         logger.exception(
             "Repository scan failed: %s",
-            scan_id,
+            scan_id
         )
 
         store.update(
             scan_id,
             status="failed",
             completed_at=utc_now(),
-            error=(
-                "Repository analysis failed. "
-                "Check the backend logs."
-            ),
+            error="Repository analysis failed. Check the backend logs.",
         )
+
+    finally:
+        cancel_callback.reset(cancel_token)
+        progress_callback.reset(token)
 
 
 def create_app(storage_directory=None):
@@ -138,7 +202,7 @@ def create_app(storage_directory=None):
             "POST",
             "DELETE",
         ],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "X-CodeDrift-Admin"],
     )
 
     def get_scan_or_404(scan_id):
@@ -463,6 +527,30 @@ def create_app(storage_directory=None):
                 "impact_analysis", {}
             ),
             "dependencies": dependencies,
+        }
+
+    @app.post("/api/v2/scans/{scan_id}/cancel")
+    def cancel_scan(scan_id: UUID):
+
+        try:
+            record = store.request_cancel(scan_id)
+
+        except KeyError:
+            raise HTTPException(
+                status_code=404,
+                detail="Scan not found."
+            )
+
+        except ValueError as error:
+            raise HTTPException(
+                status_code=409,
+                detail=str(error)
+            )
+
+        return {
+            "scan_id": str(scan_id),
+            "cancel_requested": True,
+            "status": record["status"],
         }
 
     @app.delete("/api/v2/scans/{scan_id}")

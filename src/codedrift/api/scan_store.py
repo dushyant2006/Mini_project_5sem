@@ -131,6 +131,15 @@ class ScanStore:
 
             return self.save(record)
 
+    def request_cancel(self, scan_id):
+        with self.lock:
+            record = self.get(scan_id)
+            if record is None:
+                raise KeyError(scan_id)
+            if record["status"] not in {"queued", "running"}:
+                raise ValueError("Scan is not active.")
+            return self.update(scan_id, cancel_requested=True)
+
     def list_scans(self):
 
         with self.lock:
@@ -191,6 +200,17 @@ class ScanStore:
 
                 raise ValueError(
                     "An active scan cannot be deleted."
+                )
+
+            batch = record.get("update_batch") or {}
+
+            if batch.get("status") in {
+                "creating",
+                "creation_unverified",
+                "pending_merge",
+            }:
+                raise ValueError(
+                    "A scan with an active update batch cannot be deleted."
                 )
 
             self.get_path(scan_id).unlink()

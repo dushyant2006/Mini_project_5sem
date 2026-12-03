@@ -331,3 +331,61 @@ def test_runtime_compatibility_not_verified(
     assert not report["impact_analysis"][
         "runtime_compatibility_verified"
     ]
+
+
+def test_manifest_only_repository(tmp_path):
+
+    (tmp_path / "requirements.txt").write_text(
+        "paymentlib==1.0.0",
+        encoding="utf-8",
+    )
+
+    with patch(
+        ANALYZER,
+        return_value=make_repository_report([
+            make_dependency()
+        ]),
+    ):
+
+        report = analyze_full_local_repository(tmp_path)
+
+    dependency = report["dependencies"][0]
+
+    assert dependency["impact_analysis_status"] == (
+        "no_supported_source"
+    )
+
+    assert dependency["impact_score"] is None
+    assert dependency["risk_level"] == "UNKNOWN"
+    assert dependency["impact_report"] is None
+
+    assert report["impact_analysis"]["coverage_limited"]
+    assert report["impact_analysis"][
+        "unique_impact_analyses_completed"
+    ] == 0
+
+
+def test_unparseable_application_source(tmp_path):
+
+    (tmp_path / "app.py").write_text(
+        "def broken_function(",
+        encoding="utf-8",
+    )
+
+    with patch(
+        ANALYZER,
+        return_value=make_repository_report([
+            make_dependency()
+        ]),
+    ):
+
+        report = analyze_full_local_repository(tmp_path)
+
+    dependency = report["dependencies"][0]
+
+    assert dependency["impact_analysis_status"] == (
+        "source_analysis_incomplete"
+    )
+
+    assert dependency["impact_score"] is None
+    assert dependency["risk_level"] == "UNKNOWN"

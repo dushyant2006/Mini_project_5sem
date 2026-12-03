@@ -1,3 +1,5 @@
+from codedrift.core.cache import cached_call
+
 
 import argparse
 import json
@@ -131,6 +133,23 @@ def compare_source_directories(
 
 
 def compare_package_versions(
+    name, old_version, new_version, public_only=True
+):
+
+    return cached_call(
+        "ast",
+        [name, old_version, new_version, public_only],
+        lambda: _compare_package_versions(
+            name, old_version, new_version, public_only
+        ),
+        ttl=604800,
+        cacheable=lambda result: (
+            result.get("comparison_status") == "completed"
+        )
+    )
+
+
+def _compare_package_versions(
     name,
     old_version,
     new_version,

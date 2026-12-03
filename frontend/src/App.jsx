@@ -1,4 +1,5 @@
 import UpdateManager from './UpdateManager'
+import DependencyGraph from './DependencyGraph'
 
 import { useEffect, useState } from 'react'
 
@@ -48,6 +49,7 @@ import {
   getScan,
   getScans,
   deleteScan,
+  cancelScan,
   getErrorMessage,
 } from './services/api'
 
@@ -535,6 +537,7 @@ function NewScan() {
 
   const [url, setUrl] = useState('')
   const [limit, setLimit] = useState(5)
+  const [scanMode, setScanMode] = useState('deep')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -552,7 +555,7 @@ function NewScan() {
     try {
       const result = await startScan(
         url.trim(),
-        Number(limit),
+        scanMode === 'quick' ? 0 : Number(limit),
       )
 
       navigate(`/app/scans/${result.scan_id}`)
@@ -594,25 +597,54 @@ function NewScan() {
             required
           />
 
-          <label htmlFor="limit">
-            Maximum package comparisons
-          </label>
+          <label>Analysis mode</label>
 
-          <select
-            id="limit"
-            value={limit}
-            onChange={e => setLimit(e.target.value)}
-          >
-            <option value="0">0 — Security only</option>
-            <option value="3">3 comparisons</option>
-            <option value="5">5 comparisons (recommended)</option>
-            <option value="10">10 comparisons</option>
-            <option value="20">20 comparisons</option>
-          </select>
+          <div className="scan-mode-grid">
+            <button
+              type="button"
+              className={`scan-mode ${scanMode === 'quick' ? 'selected' : ''}`}
+              aria-pressed={scanMode === 'quick'}
+              onClick={() => setScanMode('quick')}
+            >
+              <strong>Quick Scan</strong>
+              <span>Dependencies, versions and vulnerabilities.</span>
+              <small>Skips detailed API comparisons.</small>
+            </button>
 
-          <p className="muted">
-            Higher comparison limits may increase analysis time.
-          </p>
+            <button
+              type="button"
+              className={`scan-mode ${scanMode === 'deep' ? 'selected' : ''}`}
+              aria-pressed={scanMode === 'deep'}
+              onClick={() => setScanMode('deep')}
+            >
+              <strong>Deep Scan</strong>
+              <span>Full API comparison and impact analysis.</span>
+              <small>Includes ML risk when available.</small>
+            </button>
+          </div>
+
+          {scanMode === 'deep' && (
+            <>
+              <label htmlFor="limit">
+                Maximum package comparisons
+              </label>
+
+              <select
+                id="limit"
+                value={limit}
+                onChange={e => setLimit(e.target.value)}
+              >
+                <option value="3">3 comparisons</option>
+                <option value="5">5 comparisons (recommended)</option>
+                <option value="10">10 comparisons</option>
+                <option value="20">20 comparisons</option>
+              </select>
+
+              <p className="muted">
+                Higher limits may increase analysis time.
+              </p>
+            </>
+          )}
 
           {error && <div className="error">{error}</div>}
 
@@ -860,6 +892,8 @@ function Dependencies({ dependencies }) {
               <th>Latest</th>
               <th>Status</th>
               <th>Security</th>
+              <th>Candidate security</th>
+              <th>Recommendation</th>
             </tr>
           </thead>
 
@@ -872,6 +906,8 @@ function Dependencies({ dependencies }) {
                 <td>{item.latest_release ?? '—'}</td>
                 <td><Badge value={item.comparison_status} /></td>
                 <td><Badge value={item.security_status} /></td>
+                <td><Badge value={item.candidate_security_status ?? "not_checked"} /></td>
+                <td><Badge value={item.upgrade_recommendation ?? "not_checked"} /></td>
               </tr>
             ))}
           </tbody>
@@ -1169,6 +1205,18 @@ function ScanDetails() {
   const [scan, setScan] = useState(null)
   const [error, setError] = useState('')
   const [tab, setTab] = useState('Overview')
+  const [cancelling, setCancelling] = useState(false)
+
+  const requestCancel = async () => {
+    setCancelling(true)
+    try {
+      await cancelScan(scanId)
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setCancelling(false)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -1236,6 +1284,7 @@ function ScanDetails() {
   const tabs = [
     'Overview',
     'Dependencies',
+    'Dependency Graph',
     'Security',
     'Breaking changes',
     'Impact analysis',
@@ -1272,7 +1321,14 @@ function ScanDetails() {
         <section className="panel scanning">
           <div className="spinner" />
 
-          <h2>Analyzing repository</h2>
+          <h2>{scan.progress?.message || 'Preparing analysis'}</h2>
+          <p>{scan.max_comparisons === 0 ? 'Quick Scan' : 'Deep Scan'}</p>
+          <progress className="scan-progress" aria-label="Current analysis stage"
+            max={scan.progress?.total || 1}
+            value={scan.progress?.total > 0 ? scan.progress.completed : undefined} />
+          {scan.progress?.total > 0 && (
+            <p>{scan.progress.completed} / {scan.progress.total} processed in this stage</p>
+          )}
 
           <p>
             CodeDrift is inspecting dependencies.
@@ -1284,7 +1340,27 @@ function ScanDetails() {
           <p className="muted">
             Status updates automatically.
           </p>
+
+          <button
+            className="button secondary"
+            onClick={requestCancel}
+            disabled={cancelling || scan.cancel_requested}
+          >
+            {scan.cancel_requested
+              ? 'Cancellation requested'
+              : 'Cancel scan'}
+          </button>
+
+          <p className="muted">
+            {scan.cancel_requested
+              ? 'Waiting for active operations to finish.'
+              : ''}
+          </p>
         </section>
+      )}
+
+      {scan.status === 'cancelled' && (
+        <div className="notice">Scan cancelled.</div>
       )}
 
       {scan.status === 'failed' && (
@@ -1295,6 +1371,9 @@ function ScanDetails() {
 
       {scan.status === 'completed' && (
         <>
+          {scan.max_comparisons === 0 && (
+            <div className="notice">Quick Scan: detailed API, impact and ML analysis were not requested.</div>
+          )}
           <nav className="tabs" aria-label="Analysis sections">
             {tabs.map(item => (
               <button
@@ -1314,6 +1393,14 @@ function ScanDetails() {
 
           {tab === 'Dependencies' && (
             <Dependencies dependencies={dependencies} />
+          )}
+
+          {tab === 'Dependency Graph' && (
+            <DependencyGraph
+              key={scanId}
+              report={report}
+              repositoryUrl={scan.repository_url}
+            />
           )}
 
           {tab === 'Security' && (

@@ -12,12 +12,17 @@ export default function UpdateManager({ scanId }) {
   const navigate = useNavigate()
 
   const [data, setData] = useState(null)
+  const [authorization, setAuthorization] = useState(null)
+  const [checkingAccess, setCheckingAccess] = useState(false)
   const [selected, setSelected] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
 
   const endpoint = `/scans/${scanId}/updates`
+
+  const authorizationEndpoint = `/scans/${scanId}/authorization`
+  const authorized = authorization?.authorized === true
 
   const batch = data?.update_batch
   const updates = data?.updates || []
@@ -95,6 +100,48 @@ export default function UpdateManager({ scanId }) {
     }
   }, [endpoint, batch?.status, batch?.rescan_id])
 
+  const checkAuthorization = async () => {
+    setCheckingAccess(true)
+    setAuthorization(null)
+    setSelected([])
+
+    try {
+      const response = await api.get(authorizationEndpoint)
+      setAuthorization(response.data)
+    } catch (error) {
+      setAuthorization({
+        authorized: false,
+        message: getErrorMessage(error),
+      })
+    } finally {
+      setCheckingAccess(false)
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+
+    setAuthorization(null)
+    setSelected([])
+
+    api.get(authorizationEndpoint)
+      .then(response => {
+        if (active) setAuthorization(response.data)
+      })
+      .catch(error => {
+        if (active) {
+          setAuthorization({
+            authorized: false,
+            message: getErrorMessage(error),
+          })
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [authorizationEndpoint])
+
   const toggle = id => {
     setSelected(previous =>
       previous.includes(id)
@@ -112,7 +159,7 @@ export default function UpdateManager({ scanId }) {
   }
 
   const approve = async () => {
-    if (!selected.length || busy || locked) return
+    if (!authorized || !selected.length || busy || locked) return
 
     const confirmed = window.confirm(
       `Create a GitHub pull request for ${selected.length} dependency updates? Review and test the changes before merging.`
@@ -206,6 +253,59 @@ export default function UpdateManager({ scanId }) {
         </div>
       </div>
 
+      <section className="panel">
+        <div className="panel-heading">
+          <div>
+            <h2>GitHub repository authorization</h2>
+            <p className="muted">
+              Repository-specific access through CodeDrift Guard.
+            </p>
+          </div>
+
+          <span className={`badge ${
+            authorized ? 'success' : 'neutral'
+          }`}>
+            {authorized ? 'Authorized' : 'Read-only'}
+          </span>
+        </div>
+
+        <p>
+          {authorization?.message ||
+            'Checking repository authorization...'}
+        </p>
+
+        <div className="actions">
+          {!authorized && authorization?.installation_url && (
+            <a
+              href={authorization.installation_url}
+              target="_blank"
+              rel="noreferrer"
+              className="button primary"
+            >
+              Install CodeDrift Guard
+            </a>
+          )}
+
+          <button
+            className="button secondary"
+            disabled={checkingAccess || busy}
+            onClick={checkAuthorization}
+          >
+            {checkingAccess
+              ? 'Checking access...'
+              : 'Refresh permissions'}
+          </button>
+        </div>
+
+        {!authorized && (
+          <p className="muted">
+            Public repository analysis remains available.
+            Automated updates require installation by an
+            authorized repository administrator.
+          </p>
+        )}
+      </section>
+
       {error && (
         <div className="error">{error}</div>
       )}
@@ -280,6 +380,7 @@ export default function UpdateManager({ scanId }) {
             disabled={
               busy ||
               locked ||
+              !authorized ||
               !selected.length ||
               selected.length > 100
             }
@@ -303,7 +404,7 @@ export default function UpdateManager({ scanId }) {
                       updates.length > 0 &&
                       selected.length === updates.length
                     }
-                    disabled={locked || busy}
+                    disabled={locked || busy || !authorized}
                     onChange={selectAll}
                   />
                 </th>
@@ -324,7 +425,7 @@ export default function UpdateManager({ scanId }) {
                       type="checkbox"
                       aria-label={`Select ${item.name}`}
                       checked={selected.includes(item.id)}
-                      disabled={locked || busy}
+                      disabled={locked || busy || !authorized}
                       onChange={() => toggle(item.id)}
                     />
                   </td>
@@ -355,12 +456,56 @@ export default function UpdateManager({ scanId }) {
           <div className="empty">
             <h3>No supported updates available</h3>
             <p>
-              Automated remediation currently supports
+              Automated remediation supports eligible npm updates and
               exact Python versions in requirements.txt.
             </p>
           </div>
         )}
       </section>
+
+      {(data.unsupported_updates || []).length > 0 && (
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Manual updates required</h2>
+              <p className="muted">
+                These updates were detected but cannot
+                currently be automated.
+              </p>
+            </div>
+            <span className="badge neutral">
+              {data.unsupported_updates.length} updates
+            </span>
+          </div>
+
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Package</th>
+                  <th>Ecosystem</th>
+                  <th>Current</th>
+                  <th>Latest</th>
+                  <th>Manifest</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.unsupported_updates.map(item => (
+                  <tr key={item.id}>
+                    <td><strong>{item.name}</strong></td>
+                    <td>{item.ecosystem}</td>
+                    <td>{item.old_version}</td>
+                    <td>{item.new_version}</td>
+                    <td><code>{item.source}</code></td>
+                    <td>{item.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <div className="notice">
         Updates are applied through GitHub pull requests.

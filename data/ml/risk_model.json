@@ -1,0 +1,52 @@
+{
+  "model_type": "RandomForestClassifier",
+  "schema_version": 1,
+  "dataset_source": "synthetic",
+  "demo_only": true,
+  "total_samples": 3000,
+  "training_samples": 2400,
+  "testing_samples": 600,
+  "split_method": "repository_group_holdout",
+  "features": [
+    "major_upgrade",
+    "minor_upgrade",
+    "patch_upgrade",
+    "breaking_count",
+    "critical_count",
+    "high_count",
+    "direct_usage_count",
+    "potential_usage_count",
+    "affected_files",
+    "coverage_limited"
+  ],
+  "metrics": {
+    "accuracy": 0.88,
+    "precision": 0.8779527559055118,
+    "recall": 0.8446969696969697,
+    "f1_score": 0.861003861003861,
+    "roc_auc": 0.9460114538239539,
+    "confusion_matrix": [
+      [
+        305,
+        31
+      ],
+      [
+        41,
+        223
+      ]
+    ]
+  },
+  "feature_importance": {
+    "major_upgrade": 0.041901536012067205,
+    "minor_upgrade": 0.01614057225650592,
+    "patch_upgrade": 0.06184961176844173,
+    "breaking_count": 0.28820699013537987,
+    "critical_count": 0.15198545387299162,
+    "high_count": 0.037019252883556134,
+    "direct_usage_count": 0.25069342035146036,
+    "potential_usage_count": 0.08629310848150658,
+    "affected_files": 0.05546342386143503,
+    "coverage_limited": 0.010446630376655755
+  },
+  "probability_calibrated": false
+}

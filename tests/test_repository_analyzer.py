@@ -295,7 +295,9 @@ def test_offline_skips_external_requests(tmp_path):
     assert report["security_checked"] == 0
 
 
-def test_security_cache(tmp_path):
+def test_security_checks_without_cache(tmp_path, monkeypatch):
+
+    monkeypatch.setenv("CODEDRIFT_CACHE_ENABLED", "0")
 
     (tmp_path / "requirements.txt").write_text(
         "requests==2.28.0\n",
@@ -318,7 +320,9 @@ def test_security_cache(tmp_path):
 
         report = analyze_local_repository(tmp_path)
 
-    osv_mock.assert_called_once()
+    assert osv_mock.call_count == 4
+    osv_mock.assert_any_call("requests", "2.28.0", "pypi")
+    osv_mock.assert_any_call("requests", "2.32.0", "pypi")
 
     assert report["dependency_count"] == 2
     assert report["vulnerable_dependencies"] == 2

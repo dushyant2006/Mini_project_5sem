@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 
 from codedrift.updates.manifest_editor import (
     update_requirement,
@@ -69,6 +69,7 @@ def sample_report():
                 "baseline_version": "2.3.2",
                 "latest_release": "3.1.3",
                 "comparison_status": "update_available",
+                "candidate_security_status": "no_known_vulnerabilities",
             }
         ],
     }
@@ -146,6 +147,13 @@ def test_approval_and_merge(tmp_path, monkeypatch):
 
     service = UpdateService(store)
 
+    monkeypatch.setattr(
+        "codedrift.updates.update_service.scan_dependency",
+        lambda dependency: {
+            "security_status": "no_known_vulnerabilities"
+        },
+    )
+
     batch = service.approve_updates(scan_id, [0])
     assert batch["status"] == "pending_merge"
 
@@ -154,3 +162,15 @@ def test_approval_and_merge(tmp_path, monkeypatch):
 
     original = store.get(scan_id)
     assert original["report"]["updates_found"] == 1
+
+
+@pytest.mark.parametrize("status", [
+    "vulnerable",
+    "lookup_failed",
+    "not_checked",
+    None,
+])
+def test_reject_unverified_candidate(status):
+    report = sample_report()
+    report["dependencies"][0]["candidate_security_status"] = status
+    assert get_available_updates(report) == []

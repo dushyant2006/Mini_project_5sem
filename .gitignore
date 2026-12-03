@@ -80,3 +80,5 @@ drift_report.json
 # Environment secrets
 .env.*
 !.env.example
+
+codedrift_*_context.txt

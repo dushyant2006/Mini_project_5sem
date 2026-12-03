@@ -24,6 +24,9 @@ export const getScans = async () =>
     params: { limit: 100 },
   })).data
 
+export const cancelScan = async (id) =>
+  (await api.post(`/scans/${id}/cancel`)).data
+
 export const deleteScan = async (id) =>
   (await api.delete(`/scans/${id}`)).data
 

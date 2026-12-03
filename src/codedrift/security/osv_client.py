@@ -1,3 +1,5 @@
+from codedrift.core.cache import cached_call
+
 
 import argparse
 import json
@@ -25,6 +27,24 @@ class OSVError(Exception):
 
 
 def fetch_vulnerabilities(name, version, ecosystem):
+
+    cache_name = (
+        canonicalize_name(name)
+        if ecosystem == "pypi"
+        else name
+    )
+
+    return cached_call(
+        "osv",
+        [ecosystem, cache_name, version],
+        lambda: _fetch_vulnerabilities(
+            name, version, ecosystem
+        ),
+        ttl=1800
+    )
+
+
+def _fetch_vulnerabilities(name, version, ecosystem):
 
     osv_ecosystem = ECOSYSTEM_MAPPING.get(ecosystem)
 

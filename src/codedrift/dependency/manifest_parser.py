@@ -1,4 +1,5 @@
 
+from codedrift.dependency.text_encoding import decode_manifest
 import json
 import re
 import tomllib
@@ -263,7 +264,7 @@ def parse_manifest(path, root):
         raise ValueError("Manifest exceeds size limit")
 
     source = path.relative_to(root).as_posix()
-    content = path.read_text(encoding="utf-8-sig")
+    content, _ = decode_manifest(path.read_bytes())
 
     if path.name == "package.json":
         return parse_package_json(content, source)

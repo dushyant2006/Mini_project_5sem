@@ -1,4 +1,6 @@
 from uuid import UUID
+import os
+import secrets
 
 from fastapi import (
     APIRouter,
@@ -10,6 +12,7 @@ from fastapi import (
 from pydantic import BaseModel, Field
 
 from codedrift.updates.update_service import UpdateService
+from codedrift.updates.github_app_auth import GitHubAppAuth
 from codedrift.updates.manifest_editor import UpdateError
 
 
@@ -37,6 +40,22 @@ def create_update_router(
 
     def verify_origin(request):
 
+        expected = os.getenv("CODEDRIFT_ADMIN_TOKEN", "")
+        supplied = request.headers.get("X-CodeDrift-Admin", "")
+
+        if (
+            not expected
+            or len(expected) < 32
+            or not secrets.compare_digest(
+                supplied.encode("utf-8"),
+                expected.encode("utf-8"),
+            )
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Administrator authorization is required.",
+            )
+
         allowed = {
             "http://localhost:5173",
             "http://127.0.0.1:5173",
@@ -48,6 +67,23 @@ def create_update_router(
             raise HTTPException(
                 status_code=403,
                 detail="Update operations require the local dashboard.",
+            )
+
+
+    @router.get("/scans/{scan_id}/authorization")
+    def get_authorization(scan_id: UUID):
+
+        try:
+            record = service.get_completed_scan(scan_id)
+
+            return GitHubAppAuth().get_repository_access(
+                record["repository_url"]
+            )
+
+        except UpdateError as error:
+            raise HTTPException(
+                status_code=400,
+                detail=str(error),
             )
 
     @router.get("/scans/{scan_id}/updates")

@@ -1,3 +1,4 @@
+from codedrift.core.progress import emit_progress
 
 import argparse
 import json
@@ -50,6 +51,24 @@ def analyze_dependency_impact(
             "impact_analysis_status": (
                 "comparison_unavailable"
             ),
+            "impact_score": None,
+            "risk_level": "UNKNOWN",
+            "impact_report": None,
+        }
+
+    source_scan = resolution["source_scan"]
+
+    if source_scan.get("parsed_files") == 0:
+
+        status = (
+            "no_supported_source"
+            if source_scan.get("discovered_files") == 0
+            and source_scan.get("complete")
+            else "source_analysis_incomplete"
+        )
+
+        return {
+            "impact_analysis_status": status,
             "impact_score": None,
             "risk_level": "UNKNOWN",
             "impact_report": None,
@@ -173,10 +192,18 @@ def analyze_full_local_repository(
                         .split(".")[0]
                     )
 
-    resolution = resolve_repository(
-        repository_path,
-        target_packages=target_packages,
-    )
+    if max_comparisons == 0:
+        resolution = {
+            "source_scan": {"complete": False, "parsed_files": 0, "status": "skipped"},
+            "warning_count": 0,
+            "resolved_calls": 0,
+        }
+    else:
+        emit_progress("impact", "Analyzing application source")
+        resolution = resolve_repository(
+            repository_path,
+            target_packages=target_packages,
+        )
 
     dependencies = []
 
@@ -313,7 +340,8 @@ def analyze_full_local_repository(
         ),
 
         "coverage_limited": (
-            not resolution["source_scan"]["complete"]
+            resolution["source_scan"].get("parsed_files") == 0
+            or not resolution["source_scan"]["complete"]
             or resolution["warning_count"] > 0
         ),
 
@@ -349,6 +377,7 @@ def analyze_full_github_repository(
             Path(workspace) / repository_name
         )
 
+        emit_progress("cloning", "Cloning public GitHub repository")
         clone_repository(
             safe_url,
             destination,

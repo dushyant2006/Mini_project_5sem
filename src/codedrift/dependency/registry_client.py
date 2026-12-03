@@ -1,3 +1,5 @@
+from codedrift.core.cache import cached_call
+
 
 import json
 import re
@@ -54,6 +56,16 @@ def fetch_text(url):
 
 
 def get_latest_release(name, ecosystem):
+
+    return cached_call(
+        "registry",
+        [ecosystem, name],
+        lambda: _get_latest_release(name, ecosystem),
+        ttl=3600
+    )
+
+
+def _get_latest_release(name, ecosystem):
 
     if ecosystem == "pypi":
 
