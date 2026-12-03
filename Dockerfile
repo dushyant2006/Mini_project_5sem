@@ -47,6 +47,6 @@ USER codedrift
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "python -m uvicorn codedrift.api.production:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers"]
+CMD ["sh", "-c", "python -m uvicorn codedrift.api.production:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers --no-access-log"]
 
 ENV PYTHONPATH=/app/src

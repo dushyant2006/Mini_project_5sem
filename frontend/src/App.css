@@ -1306,3 +1306,68 @@ pre {
   margin: 20px 0;
 }
 
+
+
+.auth-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #f7f7f3;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  background: #fff;
+  border: 1px solid #dedfd8;
+  border-radius: 12px;
+  padding: 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  box-sizing: border-box;
+}
+
+.auth-card h1 {
+  font-size: 28px;
+  margin: 0;
+  letter-spacing: -0.7px;
+}
+
+.auth-card p {
+  margin: 0;
+  line-height: 1.7;
+}
+
+.auth-card .button {
+  justify-content: center;
+  min-height: 46px;
+}
+
+.github-account {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 18px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #dedfd8;
+}
+
+.github-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.github-profile small {
+  display: block;
+  margin-top: 4px;
+  opacity: 0.7;
+}
+
+.github-account .button {
+  width: 100%;
+  justify-content: center;
+}

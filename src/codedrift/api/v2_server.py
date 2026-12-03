@@ -10,6 +10,22 @@ from codedrift.api.update_routes import create_update_router
 from codedrift.api.report_enricher import enrich_scan_report
 
 import logging
+import re
+
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+
+from codedrift.api.github_oauth import (
+    router as auth_router,
+    require_user,
+)
+
+from codedrift.api.user_authorization import (
+    multi_user_enabled,
+    get_user_id,
+    verify_request_origin,
+    verify_scan_owner,
+)
 
 from contextlib import asynccontextmanager
 from threading import RLock
@@ -190,6 +206,68 @@ def create_app(storage_directory=None):
 
     app.state.scan_store = store
 
+    app.include_router(auth_router)
+
+    @app.middleware("http")
+    async def user_access_guard(request, call_next):
+
+        if not multi_user_enabled():
+            return await call_next(request)
+
+        path = request.url.path.rstrip("/")
+
+        protected = (
+            path == "/api/v2/analyze"
+            or path == "/api/v2/scans"
+            or path.startswith("/api/v2/scans/")
+        )
+
+        if not protected:
+            return await call_next(request)
+
+        try:
+            require_user(request)
+
+            if request.method in {
+                "POST", "PUT", "PATCH", "DELETE"
+            }:
+                verify_request_origin(request)
+
+            match = re.match(
+                r"^/api/v2/scans/([^/]+)",
+                path,
+            )
+
+            if match:
+                try:
+                    scan_id = UUID(match.group(1))
+                except ValueError:
+                    raise HTTPException(
+                        status_code=404,
+                        detail="Scan not found.",
+                    )
+
+                await run_in_threadpool(
+                    verify_scan_owner,
+                    store,
+                    scan_id,
+                    request,
+                )
+
+        except HTTPException as error:
+            return JSONResponse(
+                status_code=error.status_code,
+                content={"detail": error.detail},
+                headers={"Cache-Control": "no-store"},
+            )
+
+        response = await call_next(request)
+
+        response.headers["Cache-Control"] = "no-store"
+
+        return response
+
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -264,6 +342,7 @@ def create_app(storage_directory=None):
     def start_analysis(
         request: AnalyzeRequest,
         background_tasks: BackgroundTasks,
+        http_request: Request,
     ):
 
         try:
@@ -279,7 +358,10 @@ def create_app(storage_directory=None):
                 detail="Invalid public GitHub repository URL.",
             )
 
-        if os.getenv("CODEDRIFT_PUBLIC_DEMO") == "1":
+        if (
+            os.getenv("CODEDRIFT_PUBLIC_DEMO") == "1"
+            and not multi_user_enabled()
+        ):
 
             allowed = {
                 item.strip().lower().removesuffix(".git")
@@ -324,6 +406,11 @@ def create_app(storage_directory=None):
                 repository_url=repository_url,
                 offline=request.offline,
                 max_comparisons=request.max_comparisons,
+                owner_id=(
+                    get_user_id(http_request)
+                    if multi_user_enabled()
+                    else None
+                ),
             )
 
             background_tasks.add_task(
@@ -343,6 +430,7 @@ def create_app(storage_directory=None):
 
     @app.get("/api/v2/scans")
     def list_scans(
+        request: Request,
         limit: int = Query(
             default=20,
             ge=1,
@@ -355,6 +443,14 @@ def create_app(storage_directory=None):
     ):
 
         scans = store.list_scans()
+
+        if multi_user_enabled():
+            owner_id = get_user_id(request)
+
+            scans = [
+                scan for scan in scans
+                if scan.get("owner_id") == owner_id
+            ]
 
         return {
             "total": len(scans),

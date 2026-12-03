@@ -1,5 +1,7 @@
 import AIAssistant from './AIAssistant'
 import UpdateManager from './UpdateManager'
+import { AuthContext } from './AuthContext'
+import { getCurrentUser, logoutUser } from './services/api'
 import DependencyGraph from './DependencyGraph'
 
 import { useEffect, useState } from 'react'
@@ -257,6 +259,48 @@ function Landing() {
 
 
 function Layout({ children }) {
+  const [auth, setAuth] = useState(null)
+  const [authError, setAuthError] = useState('')
+  const [signingOut, setSigningOut] = useState(false)
+
+  useEffect(() => {
+    let active = true
+
+    const refreshAuth = async () => {
+      try {
+        const result = await getCurrentUser()
+
+        if (active) {
+          setAuth(result)
+          setAuthError('')
+        }
+      } catch (error) {
+        if (active) setAuthError(getErrorMessage(error))
+      }
+    }
+
+    refreshAuth()
+
+    const timer = setInterval(refreshAuth, 30000)
+
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [])
+
+  const signOut = async () => {
+    setSigningOut(true)
+
+    try {
+      await logoutUser()
+      window.location.assign('/')
+    } catch (error) {
+      setAuthError(getErrorMessage(error))
+      setSigningOut(false)
+    }
+  }
+
   const [health, setHealth] = useState('checking')
   const [open, setOpen] = useState(false)
 
@@ -281,6 +325,60 @@ function Layout({ children }) {
       clearInterval(timer)
     }
   }, [])
+
+  if (!auth || (auth.multi_user && !auth.authenticated)) {
+    return (
+      <div className="auth-page">
+        <section className="auth-card">
+          <Logo />
+
+          <span className="sidebar-label">
+            CODEDRIFT WORKSPACE
+          </span>
+
+          <h1>Sign in to CodeDrift</h1>
+
+          <p className="muted">
+            Connect your GitHub account to analyze repositories,
+            manage dependency updates and create pull requests.
+          </p>
+
+          {authError && (
+            <div className="error">{authError}</div>
+          )}
+
+          {!auth && !authError && (
+            <p>Checking your session...</p>
+          )}
+
+          {authError && !auth && (
+            <button
+              className="button secondary"
+              onClick={() => window.location.reload()}
+            >
+              Retry
+            </button>
+          )}
+
+          {auth?.multi_user && (
+            <a
+              href="/api/v2/auth/github/login"
+              className="button primary"
+            >
+              <FiGithub /> Continue with GitHub
+            </a>
+          )}
+
+          <p className="muted">
+            Public repository analysis and authorized
+            repository updates.
+          </p>
+
+          <Link to="/">Back to website</Link>
+        </section>
+      </div>
+    )
+  }
 
   return (
     <div className="app-shell">
@@ -310,6 +408,33 @@ function Layout({ children }) {
         </NavLink>
 
         <div className="sidebar-bottom">
+
+          {auth.multi_user && auth.user && (
+            <div className="github-account">
+              <div className="github-profile">
+                <FiGithub />
+                <div>
+                  <strong>
+                    {auth.user.name || auth.user.login}
+                  </strong>
+                  <small>@{auth.user.login}</small>
+                </div>
+              </div>
+
+              <button
+                className="button secondary"
+                onClick={signOut}
+                disabled={signingOut}
+              >
+                {signingOut ? 'Signing out...' : 'Sign out'}
+              </button>
+
+              {authError && (
+                <small>{authError}</small>
+              )}
+            </div>
+          )}
+
           <p>
             Backend <Badge value={health} />
           </p>
@@ -338,7 +463,9 @@ function Layout({ children }) {
         </header>
 
         <main className="content">
-          {children}
+          <AuthContext.Provider value={auth}>
+            {children}
+          </AuthContext.Provider>
         </main>
       </div>
     </div>

@@ -19,10 +19,24 @@ export const startScan = async (repositoryUrl, maxComparisons = 5) =>
 export const getScan = async (id) =>
   (await api.get(`/scans/${id}`)).data
 
-export const getScans = async () =>
-  (await api.get('/scans', {
-    params: { limit: 100 },
-  })).data
+export const getScans = async () => {
+  const scans = []
+  let offset = 0
+
+  while (true) {
+    const { data } = await api.get('/scans', {
+      params: { limit: 100, offset },
+    })
+
+    const page = data.scans || []
+    scans.push(...page)
+    offset += page.length
+
+    if (!page.length || offset >= data.total) {
+      return { ...data, scans }
+    }
+  }
+}
 
 export const cancelScan = async (id) =>
   (await api.post(`/scans/${id}/cancel`)).data
@@ -55,3 +69,10 @@ export const generateAIRemediation = async (id, index, token) =>
     }
   )).data
 
+
+
+export const getCurrentUser = async () =>
+  (await api.get('/auth/me')).data
+
+export const logoutUser = async () =>
+  (await api.post('/auth/logout')).data

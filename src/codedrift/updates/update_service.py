@@ -50,7 +50,7 @@ class UpdateService:
             "update_batch": record.get("update_batch"),
         }
 
-    def approve_updates(self, scan_id, update_ids):
+    def approve_updates(self, scan_id, update_ids, user_token=None):
 
         with self.lock:
 
@@ -117,9 +117,15 @@ class UpdateService:
                 for item in ids
             ]
 
-            writer = GitHubWriter(
-                record["repository_url"]
-            )
+            if user_token is not None:
+                writer = GitHubWriter(
+                    record["repository_url"],
+                    user_token=user_token,
+                )
+            else:
+                writer = GitHubWriter(
+                    record["repository_url"]
+                )
 
             for item in selected:
 
@@ -178,7 +184,7 @@ class UpdateService:
 
             return batch
 
-    def refresh_status(self, scan_id):
+    def refresh_status(self, scan_id, user_token=None):
 
         with self.lock:
 
@@ -189,9 +195,15 @@ class UpdateService:
             if not batch:
                 raise UpdateError("No update batch exists.")
 
-            writer = GitHubWriter(
-                record["repository_url"]
-            )
+            if user_token is not None:
+                writer = GitHubWriter(
+                    record["repository_url"],
+                    user_token=user_token,
+                )
+            else:
+                writer = GitHubWriter(
+                    record["repository_url"]
+                )
 
             if not batch.get("pull_request_number"):
                 raise UpdateError(

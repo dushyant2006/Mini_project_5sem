@@ -22,10 +22,19 @@ from codedrift.updates.manifest_editor import (
 
 class GitHubWriter:
 
-    def __init__(self, repository_url):
+    def __init__(self, repository_url, user_token=None):
 
         self.auth = GitHubAppAuth()
-        self.token = self.auth.get_installation_token(repository_url)
+        if user_token is not None:
+            if not user_token:
+                raise UpdateError("GitHub user authorization required.")
+
+            self.token = user_token
+        else:
+            if os.getenv("CODEDRIFT_MULTI_USER") == "1":
+                raise UpdateError("GitHub user authorization required.")
+
+            self.token = self.auth.get_installation_token(repository_url)
         self.opener = build_opener(NoRedirectHandler())
 
         safe_url = validate_github_url(repository_url)

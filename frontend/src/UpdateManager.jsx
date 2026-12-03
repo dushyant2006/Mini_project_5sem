@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
+import { useAuth } from './AuthContext'
 import { getErrorMessage } from './services/api'
 
 const api = axios.create({
@@ -10,6 +11,8 @@ const api = axios.create({
 
 export default function UpdateManager({ scanId }) {
   const navigate = useNavigate()
+  const auth = useAuth()
+  const multiUser = auth?.multi_user === true
 
   const [data, setData] = useState(null)
   const [adminToken, setAdminToken] = useState('')
@@ -23,9 +26,11 @@ export default function UpdateManager({ scanId }) {
   const endpoint = `/scans/${scanId}/updates`
 
   const authorizationEndpoint = `/scans/${scanId}/authorization`
-  const authorized = authorization?.authorized === true && adminToken.length >= 32
+  const authorized =
+    authorization?.authorized === true &&
+    (multiUser || adminToken.length >= 32)
 
-  const adminConfig = {
+  const adminConfig = multiUser ? {} : {
     headers: {
       'X-CodeDrift-Admin': adminToken,
     },
@@ -129,7 +134,11 @@ export default function UpdateManager({ scanId }) {
   useEffect(() => {
     setAuthorization(null)
     setSelected([])
-  }, [authorizationEndpoint])
+
+    if (multiUser) {
+      checkAuthorization()
+    }
+  }, [authorizationEndpoint, multiUser])
 
   const toggle = id => {
     setSelected(previous =>
@@ -261,10 +270,13 @@ export default function UpdateManager({ scanId }) {
 
         <p>
           {authorization?.message ||
-            'Enter the administrator token to unlock repository updates.'}
+            (multiUser
+              ? 'Verify your GitHub repository permissions to enable updates.'
+              : 'Enter the administrator token to unlock repository updates.')}
         </p>
 
         <div className="actions">
+          {!multiUser && (
           <input
             type="password"
             aria-label="Administrator token"
@@ -284,6 +296,8 @@ export default function UpdateManager({ scanId }) {
               minWidth: '240px',
             }}
           />
+          )}
+
           {!authorized && authorization?.installation_url && (
             <a
               href={authorization.installation_url}
@@ -297,7 +311,7 @@ export default function UpdateManager({ scanId }) {
 
           <button
             className="button secondary"
-            disabled={checkingAccess || busy || adminToken.length < 32}
+            disabled={checkingAccess || busy || (!multiUser && adminToken.length < 32)}
             onClick={checkAuthorization}
           >
             {checkingAccess

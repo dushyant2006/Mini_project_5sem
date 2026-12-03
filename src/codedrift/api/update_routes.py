@@ -1,4 +1,5 @@
 from uuid import UUID
+from codedrift.api.github_oauth import require_user
 import os
 import secrets
 
@@ -10,6 +11,14 @@ from fastapi import (
 )
 
 from pydantic import BaseModel, Field
+
+from codedrift.api.user_authorization import (
+    multi_user_enabled,
+    verify_scan_owner,
+    verify_request_origin,
+    get_user_repository_access,
+    require_repository_write_access,
+)
 
 from codedrift.updates.update_service import UpdateService
 from codedrift.updates.github_app_auth import GitHubAppAuth
@@ -58,6 +67,17 @@ def create_update_router(
 
     def verify_origin(request):
 
+        if multi_user_enabled():
+            verify_request_origin(request)
+
+            if os.getenv("CODEDRIFT_CLOUD_UPDATES") != "1":
+                raise HTTPException(
+                    status_code=403,
+                    detail="Cloud updates are disabled.",
+                )
+
+            return
+
         verify_admin(request)
 
         if os.getenv("CODEDRIFT_PUBLIC_DEMO") == "1":
@@ -91,6 +111,22 @@ def create_update_router(
 
     @router.get("/scans/{scan_id}/authorization")
     def get_authorization(scan_id: UUID, request: Request):
+
+        if multi_user_enabled():
+            record = verify_scan_owner(
+                store, scan_id, request
+            )
+
+            if os.getenv("CODEDRIFT_CLOUD_UPDATES") != "1":
+                raise HTTPException(
+                    status_code=403,
+                    detail="Cloud updates are disabled.",
+                )
+
+            return get_user_repository_access(
+                request,
+                record["repository_url"],
+            )
 
         if os.getenv("CODEDRIFT_PUBLIC_DEMO") == "1":
             verify_admin(request)
@@ -135,7 +171,23 @@ def create_update_router(
 
         verify_origin(request)
 
+        if multi_user_enabled():
+            record = verify_scan_owner(
+                store, scan_id, request
+            )
+
+            require_repository_write_access(
+                request,
+                record["repository_url"],
+            )
+
         try:
+            if multi_user_enabled():
+                return service.approve_updates(
+                    scan_id,
+                    body.update_ids,
+                    user_token=require_user(request)["access_token"],
+                )
 
             return service.approve_updates(
                 scan_id,
@@ -157,11 +209,27 @@ def create_update_router(
 
         verify_origin(request)
 
+        if multi_user_enabled():
+            record = verify_scan_owner(
+                store, scan_id, request
+            )
+
+            require_repository_write_access(
+                request,
+                record["repository_url"],
+            )
+
         try:
 
             with service.lock:
 
-                batch = service.refresh_status(scan_id)
+                if multi_user_enabled():
+                    batch = service.refresh_status(
+                        scan_id,
+                        user_token=require_user(request)["access_token"],
+                    )
+                else:
+                    batch = service.refresh_status(scan_id)
 
                 if (
                     batch["status"] == "merged"
@@ -185,11 +253,22 @@ def create_update_router(
 
                         original = store.get(scan_id)
 
+                        if multi_user_enabled():
+                            if (
+                                os.getenv("CODEDRIFT_PRESENTATION_MODE") != "1"
+                                and len(store.list_scans()) >= 50
+                            ):
+                                raise HTTPException(
+                                    status_code=429,
+                                    detail="Scan storage limit reached.",
+                                )
+
                         new_scan = store.create(
                             repository_url=original[
                                 "repository_url"
                             ],
                             offline=False,
+                            owner_id=original.get("owner_id"),
                             max_comparisons=original[
                                 "max_comparisons"
                             ],

@@ -88,10 +88,12 @@ class ScanStore:
         repository_url,
         offline=False,
         max_comparisons=5,
+        owner_id=None,
     ):
 
         record = {
             "id": str(uuid4()),
+            "owner_id": owner_id,
             "repository_url": repository_url,
             "status": "queued",
             "created_at": utc_now(),
