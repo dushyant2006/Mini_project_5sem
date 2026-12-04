@@ -1292,37 +1292,155 @@ function MLRisk({ report }) {
 }
 
 
+
 function Policy({ report }) {
+  const [filter, setFilter] = useState('ALL')
   const policy = report.policy_result
 
   if (!policy) {
     return (
       <Empty
-        title="CI/CD policy report"
-        description="The policy guard works through the CLI and GitHub Actions. API integration is pending."
+        title="CI/CD policy report unavailable"
+        description="Complete a repository analysis first."
       />
     )
   }
 
+  const blocked = policy.blocking_violation_count || 0
+  const warnings = policy.warning_count || 0
+  const maximum = Math.max(blocked, warnings, 1)
+  const decision = policy.decision
+  const tone = decision.toLowerCase()
+
+  const descriptions = {
+    BLOCKED: 'Repository does not satisfy safety policies.',
+    WARNING: 'Repository requires further review.',
+    PASSED: 'No blocking policy violations detected.',
+  }
+
+  const ruleNames = {
+    KNOWN_VULNERABILITY: 'Known security vulnerability',
+    API_ANALYSIS_INCOMPLETE: 'Incomplete API analysis',
+    IMPACT_ANALYSIS_INCOMPLETE: 'Limited impact analysis',
+    RUNTIME_NOT_VERIFIED: 'Runtime compatibility unverified',
+  }
+
+  const findings = (policy.violations || []).filter(
+    item => filter === 'ALL' || item.level === filter
+  )
+
   return (
-    <section className="panel">
-      <div className="panel-heading">
-        <h2>Policy decision</h2>
-        <Badge value={policy.decision} />
-      </div>
+    <div className="ci-dashboard">
+      <section className="panel ci-summary">
+        <div className={`ci-status ${tone}`}>
+          <FiShield size={38} />
+          <div>
+            <h2>{decision}</h2>
+            <p>{descriptions[decision]}</p>
+          </div>
+        </div>
 
-      <p>Blocking violations: {policy.blocking_violation_count}</p>
-      <p>Warnings: {policy.warning_count}</p>
+        <div className="ci-metrics">
+          <div>
+            <span>Blocking violations</span>
+            <strong className="ci-red">{blocked}</strong>
+          </div>
 
-      {(policy.violations || []).map((item, index) => (
-        <article className="finding" key={index}>
-          <h3>{item.dependency || 'Repository'}</h3>
-          <Badge value={item.level} />
-          <p>{item.rule}</p>
-          <p>{item.message}</p>
-        </article>
-      ))}
-    </section>
+          <div>
+            <span>Warnings</span>
+            <strong className="ci-amber">{warnings}</strong>
+          </div>
+
+          <div>
+            <span>Expected exit code</span>
+            <strong>{policy.exit_code ?? 'Unavailable'}</strong>
+          </div>
+        </div>
+
+        <div className="ci-bar-label">
+          <span>Blocking violations</span>
+          <strong>{blocked}</strong>
+        </div>
+
+        <div className="ci-track">
+          <div
+            className="ci-fill ci-fill-red"
+            style={{ width: `${blocked / maximum * 100}%` }}
+          />
+        </div>
+
+        <div className="ci-bar-label">
+          <span>Warnings</span>
+          <strong>{warnings}</strong>
+        </div>
+
+        <div className="ci-track">
+          <div
+            className="ci-fill ci-fill-amber"
+            style={{ width: `${warnings / maximum * 100}%` }}
+          />
+        </div>
+
+        <p className="ci-note">
+          Static policy evaluation. Actual pipeline enforcement
+          requires CI/CD integration.
+        </p>
+      </section>
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Policy findings</h2>
+          <span>{findings.length} findings</span>
+        </div>
+
+        <div className="ci-filters">
+          {[
+            ['ALL', 'All findings'],
+            ['BLOCK', `Blocked (${blocked})`],
+            ['WARNING', `Warnings (${warnings})`],
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              className={filter === value ? 'active' : ''}
+              onClick={() => setFilter(value)}
+              aria-pressed={filter === value}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {!findings.length && (
+          <p className="ci-note">No findings in this category.</p>
+        )}
+
+        {findings.map((item, index) => (
+          <article className="ci-finding" key={index}>
+            <FiShield
+              size={22}
+              className={
+                item.level === 'BLOCK' ? 'ci-red' : 'ci-amber'
+              }
+            />
+
+            <div className="ci-finding-content">
+              <h3>{item.dependency || 'Repository'}</h3>
+              <strong>
+                {ruleNames[item.rule] ||
+                  item.rule?.replaceAll('_', ' ')}
+              </strong>
+              <p>{item.message}</p>
+            </div>
+
+            <span className={
+              item.level === 'BLOCK' ? 'ci-red' : 'ci-amber'
+            }>
+              {item.level}
+            </span>
+          </article>
+        ))}
+      </section>
+    </div>
   )
 }
 

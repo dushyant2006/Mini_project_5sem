@@ -1371,3 +1371,314 @@ pre {
   width: 100%;
   justify-content: center;
 }
+
+/* CI/CD dashboard */
+
+.ci-dashboard {
+  display: grid;
+  gap: 20px;
+}
+
+.ci-summary {
+  padding: 24px;
+}
+
+.ci-status {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid #e2e5e1;
+}
+
+.ci-status h2 {
+  font-size: 30px;
+  font-weight: 700;
+  margin: 0 0 5px;
+}
+
+.ci-status p {
+  color: #66716a;
+  margin: 0;
+}
+
+.ci-status.blocked,
+.ci-red {
+  color: #b42318;
+}
+
+.ci-status.warning,
+.ci-amber {
+  color: #a16207;
+}
+
+.ci-status.passed {
+  color: #38664e;
+}
+
+.ci-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  padding: 24px 0;
+}
+
+.ci-metrics span {
+  display: block;
+  font-size: 14px;
+  color: #66716a;
+}
+
+.ci-metrics strong {
+  display: block;
+  font-size: 30px;
+  margin-top: 8px;
+}
+
+.ci-bar-label {
+  display: flex;
+  justify-content: space-between;
+  margin: 12px 0 8px;
+  font-size: 14px;
+}
+
+.ci-track {
+  height: 12px;
+  background: #edf0ec;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.ci-fill {
+  height: 100%;
+  border-radius: 5px;
+  transition: width 300ms ease;
+}
+
+.ci-fill-red {
+  background: #c94444;
+}
+
+.ci-fill-amber {
+  background: #d6a044;
+}
+
+.ci-note {
+  color: #66716a;
+  font-size: 13px;
+  margin-top: 20px;
+  line-height: 1.6;
+}
+
+.ci-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0;
+}
+
+.ci-filters button {
+  padding: 9px 14px;
+  border: 1px solid #dce2dc;
+  border-radius: 6px;
+  background: #fff;
+  color: #46534a;
+  cursor: pointer;
+}
+
+.ci-filters button.active {
+  background: #e7efe9;
+  color: #38664e;
+  border-color: #38664e;
+}
+
+.ci-finding {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 20px 0;
+  border-top: 1px solid #e5e8e4;
+}
+
+.ci-finding-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.ci-finding h3 {
+  font-size: 16px;
+  margin: 0 0 6px;
+}
+
+.ci-finding strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ci-finding p {
+  margin: 6px 0 0;
+  color: #66716a;
+  line-height: 1.6;
+}
+
+.ci-finding > span {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* AI Assistant */
+
+.ai-scroll-anchor {
+  scroll-margin-top: 100px;
+}
+
+.ai-result {
+  margin-top: 24px;
+  padding: 24px;
+  background: #ffffff;
+  border: 1px solid #e0e5df;
+  border-radius: 8px;
+}
+
+.ai-result > h3 {
+  font-size: 22px;
+  font-weight: 650;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #e0e5df;
+}
+
+.ai-guidance {
+  white-space: normal !important;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.8;
+  color: #26352c;
+  overflow-wrap: anywhere;
+}
+
+.ai-guidance h1,
+.ai-guidance h2,
+.ai-guidance h3,
+.ai-guidance h4 {
+  color: #26352c;
+  font-weight: 650;
+  margin: 26px 0 14px;
+  line-height: 1.4;
+}
+
+.ai-guidance h1 {
+  font-size: 24px;
+}
+
+.ai-guidance h2 {
+  font-size: 21px;
+}
+
+.ai-guidance h3 {
+  font-size: 18px;
+  padding: 12px 14px;
+  background: #f0f4ef;
+  border-left: 3px solid #38664e;
+  border-radius: 3px;
+}
+
+.ai-guidance h4 {
+  font-size: 16px;
+}
+
+.ai-guidance p {
+  margin: 10px 0;
+}
+
+.ai-guidance strong {
+  font-weight: 650;
+}
+
+.ai-guidance ul,
+.ai-guidance ol {
+  padding-left: 25px;
+  margin: 12px 0;
+}
+
+.ai-guidance li {
+  margin: 7px 0;
+}
+
+.ai-guidance code {
+  background: #edf1ec;
+  color: #38664e;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.ai-guidance pre {
+  background: #202b24;
+  color: #e4eee7;
+  padding: 18px;
+  border-radius: 6px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.ai-guidance pre code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+}
+
+.ai-guidance blockquote {
+  margin: 16px 0;
+  padding: 12px 16px;
+  background: #f7f7f3;
+  border-left: 3px solid #d6a044;
+}
+
+.ai-guidance table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 18px 0;
+}
+
+.ai-guidance th,
+.ai-guidance td {
+  border: 1px solid #e0e5df;
+  padding: 12px;
+  text-align: left;
+}
+
+.ai-guidance th {
+  background: #f0f4ef;
+}
+
+.ai-guidance a {
+  color: #38664e;
+  text-decoration: underline;
+}
+
+@media (max-width: 600px) {
+  .ci-metrics {
+    gap: 10px;
+  }
+
+  .ci-metrics strong {
+    font-size: 24px;
+  }
+
+  .ci-summary,
+  .ai-result {
+    padding: 16px;
+  }
+
+  .ci-finding {
+    gap: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ci-fill {
+    transition: none;
+  }
+}
+

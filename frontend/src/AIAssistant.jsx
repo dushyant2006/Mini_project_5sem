@@ -1,11 +1,26 @@
-﻿import { useState } from 'react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { useRef, useEffect as useScrollEffect } from 'react'
+import { useState } from 'react'
 import { generateAIRemediation, getErrorMessage } from './services/api'
 
 export default function AIAssistant({ scanId, dependencies }) {
+
+  const guidanceRef = useRef(null)
+
   const [selected, setSelected] = useState(null)
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+  useScrollEffect(() => {
+    if (loading || result || error) {
+      guidanceRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      })
+    }
+  }, [loading, result, error])
 
   const packages = dependencies
     .map((dependency, index) => ({ dependency, index }))
@@ -66,13 +81,22 @@ export default function AIAssistant({ scanId, dependencies }) {
         )}
       </div>
 
+      <div
+        ref={guidanceRef}
+        className="ai-scroll-anchor"
+      />
+
       {loading && <p>Analyzing dependency with Gemini...</p>}
       {error && <p role="alert">{error}</p>}
 
       {result && (
         <div className="ai-result">
           <h3>{result.package} - Migration Guidance</h3>
-          <div className="ai-guidance">{result.guidance}</div>
+          <div className="ai-guidance">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>
+            {result.guidance || ''}
+          </ReactMarkdown>
+</div>
           {result.truncated && <p>Response was truncated.</p>}
         </div>
       )}
