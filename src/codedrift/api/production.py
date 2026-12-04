@@ -96,7 +96,16 @@ async def production_guard(request: Request, call_next):
     if method == "DELETE" and path.startswith("/api/"):
         return reject(403, "Deletion is disabled in the public demo.")
 
-    if method == "POST" and path.endswith("/cancel"):
+    if (
+        method == "POST"
+        and path.endswith("/cancel")
+        and not (
+            multi_user_enabled()
+            and re.fullmatch(
+                r"/api/v2/scans/[^/]+/cancel", path
+            )
+        )
+    ):
         return reject(403, "This operation is disabled in the public demo.")
 
     if method == "POST" and path == "/api/v2/analyze":
