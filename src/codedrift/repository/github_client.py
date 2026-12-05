@@ -7,6 +7,10 @@ import json
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from pathlib import Path
 from urllib.parse import urlparse
+from urllib.error import HTTPError, URLError
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class RepositoryError(Exception):
@@ -62,12 +66,20 @@ def verify_public_repository(url):
         .removesuffix(".git")
     )
 
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "CodeDrift-Guard",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+    token = os.getenv("CODEDRIFT_GITHUB_READ_TOKEN", "").strip()
+
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
     request = Request(
         f"https://api.github.com/repos/{repository}",
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "CodeDrift-Guard",
-        },
+        headers=headers,
     )
 
     try:
@@ -81,7 +93,41 @@ def verify_public_repository(url):
 
         details = json.loads(raw)
 
-    except Exception:
+    except HTTPError as error:
+        remaining = error.headers.get(
+            "X-RateLimit-Remaining", "unknown"
+        )
+
+        logger.warning(
+            "GitHub verification failed: HTTP %s, rate limit remaining: %s",
+            error.code,
+            remaining,
+        )
+
+        if error.code == 429 or (
+            error.code == 403 and remaining == "0"
+        ):
+            message = "GitHub API rate limit exceeded. Try again later."
+        elif error.code == 401:
+            message = "GitHub verification credentials are invalid."
+        elif error.code == 404:
+            message = "GitHub repository not found or inaccessible."
+        else:
+            message = f"GitHub verification failed: HTTP {error.code}."
+
+        raise RepositoryError(message) from None
+
+    except (URLError, TimeoutError):
+        logger.warning("GitHub verification network request failed.")
+        raise RepositoryError(
+            "GitHub verification network request failed."
+        ) from None
+
+    except Exception as error:
+        logger.warning(
+            "GitHub verification failed: %s",
+            type(error).__name__,
+        )
         raise RepositoryError(
             "Unable to verify public GitHub repository."
         ) from None
